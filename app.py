@@ -1,17 +1,18 @@
 
 import os
-import tempfile
-import uuid
 
 from flask import Flask, render_template, request, jsonify
 from dotenv import load_dotenv
 
-from langchain_community.document_loaders import PyPDFLoader
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_chroma import Chroma
 from langchain_anthropic import ChatAnthropic
+from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.vectorstores import InMemoryVectorStore
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from model2vec import StaticModel
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 load_dotenv()
 
@@ -24,10 +25,25 @@ model_name = os.getenv("CLAUDE_MODEL")
 if not api_key or not model_name:
     raise ValueError("Missing Claude API configuration")
 
+
+class StaticEmbeddings(Embeddings):
+    """Small embedding model (about 30 MB) that runs without PyTorch.
+
+    This keeps the app inside the 512 MB of RAM on Render's free plan.
+    """
+
+    def __init__(self, model_name):
+        self.model = StaticModel.from_pretrained(model_name)
+
+    def embed_documents(self, texts):
+        return self.model.encode(texts).tolist()
+
+    def embed_query(self, text):
+        return self.embed_documents([text])[0]
+
+
 # Load embedding model once
-embeddings = HuggingFaceEmbeddings(
-    model_name="sentence-transformers/all-MiniLM-L6-v2"
-)
+embeddings = StaticEmbeddings("minishlab/potion-base-8M")
 
 # Load Claude once
 llm = ChatAnthropic(
@@ -35,7 +51,7 @@ llm = ChatAnthropic(
     anthropic_api_key=api_key
 )
 
-# Store the current document vector database
+# Store the current document vector database (in memory, one PDF at a time)
 vectorstore = None
 
 prompt = ChatPromptTemplate.from_template("""
@@ -73,20 +89,14 @@ def upload_pdf():
     if not file.filename.lower().endswith(".pdf"):
         return jsonify({"error": "Only PDF files are allowed"}), 400
 
-    temp_path = None
-
     try:
-        with tempfile.NamedTemporaryFile(
-            suffix=".pdf", delete=False
-        ) as temp:
-            file.save(temp.name)
-            temp_path = temp.name
-
-        loader = PyPDFLoader(temp_path)
-        documents = loader.load()
-
-        if not documents:
-            return jsonify({"error": "PDF contains no readable pages"}), 400
+        documents = [
+            Document(
+                page_content=page.extract_text() or "",
+                metadata={"page": number}
+            )
+            for number, page in enumerate(PdfReader(file.stream).pages)
+        ]
 
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=500,
@@ -95,10 +105,15 @@ def upload_pdf():
 
         chunks = splitter.split_documents(documents)
 
-        vectorstore = Chroma.from_documents(
+        if not chunks:
+            return jsonify({
+                "error": "No readable text found. "
+                         "Scanned or image-only PDFs are not supported."
+            }), 400
+
+        vectorstore = InMemoryVectorStore.from_documents(
             documents=chunks,
-            embedding=embeddings,
-            collection_name="pdf_" + uuid.uuid4().hex
+            embedding=embeddings
         )
 
         return jsonify({
@@ -107,12 +122,14 @@ def upload_pdf():
             "chunks": len(chunks)
         })
 
+    except PyPdfError:
+        return jsonify({
+            "error": "This PDF could not be read. "
+                     "It may be damaged or password-protected."
+        }), 400
+
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-
-    finally:
-        if temp_path and os.path.exists(temp_path):
-            os.remove(temp_path)
 
 
 @app.route("/ask", methods=["POST"])
@@ -152,7 +169,7 @@ def ask_question():
             answer = "\n".join(
                 block.get("text", "")
                 for block in answer
-                if isinstance(block, dict)
+                if isinstance(block, dict) and block.get("type") == "text"
             )
 
         sources = [
@@ -170,6 +187,11 @@ def ask_question():
 
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@app.errorhandler(413)
+def file_too_large(_error):
+    return jsonify({"error": "PDF is too large. The limit is 10 MB."}), 413
 
 
 @app.route("/health")

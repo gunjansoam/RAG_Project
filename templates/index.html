@@ -1,149 +1,591 @@
-
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
     <title>PDF AI Assistant</title>
     <style>
-        body {
-            font-family: Arial;
-            max-width: 750px;
-            margin: 50px auto;
-            padding: 20px;
-            background: #f4f6f9;
+        :root {
+            --bg: #eef1f0;
+            --panel: #ffffff;
+            --sunken: #f5f7f6;
+            --ink: #17211f;
+            --muted: #5a6865;
+            --line: #d7dedb;
+            --accent: #0f5c4d;
+            --accent-ink: #ffffff;
+            --mark: #ffe27a;
+            --mark-ink: #3b2f00;
+            --error: #a62b1f;
+            --error-bg: #fcecea;
         }
 
-        .container {
-            background: white;
-            padding: 30px;
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #101615;
+                --panel: #18201e;
+                --sunken: #121918;
+                --ink: #e6ecea;
+                --muted: #9aa8a4;
+                --line: #2c3835;
+                --accent: #62c9b0;
+                --accent-ink: #08211b;
+                --mark: #e8c44d;
+                --mark-ink: #2a2100;
+                --error: #ff9d92;
+                --error-bg: #3a1c19;
+            }
+        }
+
+        * { box-sizing: border-box; }
+
+        [hidden] { display: none !important; }
+
+        body {
+            margin: 0;
+            height: 100vh;
+            height: 100dvh;
+            display: grid;
+            grid-template-columns: 320px minmax(0, 1fr);
+            background: var(--bg);
+            color: var(--ink);
+            font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        }
+
+        button, textarea { font: inherit; color: inherit; }
+        button { cursor: pointer; }
+        button:disabled { cursor: not-allowed; opacity: .5; }
+
+        :focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        /* Document panel */
+        aside {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            padding: 28px 24px;
+            overflow-y: auto;
+        }
+
+        h1 {
+            margin: 0 0 4px;
+            font-size: 1.35rem;
+            line-height: 1.25;
+            letter-spacing: -.01em;
+        }
+
+        aside p { margin: 0; color: var(--muted); font-size: .92rem; }
+
+        .drop {
+            display: block;
+            width: 100%;
+            padding: 30px 18px;
+            text-align: center;
+            background: var(--panel);
+            border: 2px dashed var(--line);
+            border-radius: 10px;
+            transition: border-color .15s, background .15s;
+        }
+
+        .drop:hover:not(:disabled), .drop.over {
+            border-color: var(--accent);
+            background: var(--sunken);
+        }
+
+        .drop strong { display: block; color: var(--accent); }
+        .drop span { color: var(--muted); font-size: .88rem; }
+
+        .doc {
+            padding: 16px;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+        }
+
+        .doc strong { display: block; overflow-wrap: anywhere; line-height: 1.35; }
+        .doc p { margin-top: 4px; }
+
+        .bar {
+            height: 4px;
+            margin-top: 14px;
+            overflow: hidden;
+            border-radius: 2px;
+            background: var(--line);
+        }
+
+        .bar::after {
+            content: "";
+            display: block;
+            width: 40%;
+            height: 100%;
+            background: var(--accent);
+            animation: slide 1.2s ease-in-out infinite;
+        }
+
+        @keyframes slide {
+            from { transform: translateX(-100%); }
+            to { transform: translateX(250%); }
+        }
+
+        .link {
+            margin-top: 12px;
+            padding: 0;
+            border: 0;
+            background: none;
+            color: var(--accent);
+            font-size: .92rem;
+            text-decoration: underline;
+            text-underline-offset: 3px;
+        }
+
+        .error {
+            padding: 10px 14px;
+            border-radius: 8px;
+            background: var(--error-bg);
+            color: var(--error);
+            font-size: .92rem;
+            overflow-wrap: anywhere;
+        }
+
+        /* Conversation */
+        main {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            min-height: 0;
+            background: var(--panel);
+            border-left: 1px solid var(--line);
+        }
+
+        #messages {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            padding: 32px 24px;
+        }
+
+        #messages > * { max-width: 720px; margin-inline: auto; }
+
+        .empty { padding-top: 12vh; }
+        .empty h2 { margin: 0 0 6px; font-size: 1.5rem; line-height: 1.25; text-wrap: balance; }
+        .empty p { margin: 0; color: var(--muted); }
+
+        .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+
+        .chips button {
+            padding: 8px 14px;
+            background: var(--sunken);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            font-size: .94rem;
+            text-align: left;
+        }
+
+        .chips button:hover { border-color: var(--accent); }
+
+        .question {
+            margin-top: 32px;
+            margin-bottom: 12px;
+            font-weight: 650;
+            font-size: 1.08rem;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .question:first-child { margin-top: 0; }
+
+        .answer { overflow-wrap: anywhere; }
+        .answer > :first-child { margin-top: 0; }
+        .answer p, .answer ul, .answer ol, .answer pre { margin: 0 0 12px; }
+        .answer ul, .answer ol { padding-left: 24px; }
+        .answer h3 { margin: 18px 0 6px; font-size: 1.02rem; }
+
+        .answer code {
+            padding: 1px 5px;
+            border-radius: 4px;
+            background: var(--sunken);
+            font: .9em ui-monospace, Menlo, Consolas, monospace;
+        }
+
+        .answer pre { padding: 12px; overflow-x: auto; border-radius: 8px; background: var(--sunken); }
+        .answer pre code { padding: 0; }
+
+        .sources { color: var(--muted); font-size: .9rem; }
+
+        .sources mark {
+            margin-left: 6px;
+            padding: 2px 7px;
+            border-radius: 3px;
+            background: var(--mark);
+            color: var(--mark-ink);
+            white-space: nowrap;
+        }
+
+        .thinking { color: var(--muted); animation: pulse 1.4s ease-in-out infinite; }
+
+        @keyframes pulse { 50% { opacity: .45; } }
+
+        form { padding: 0 24px 24px; }
+
+        .composer {
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+            max-width: 720px;
+            margin-inline: auto;
+            padding: 8px;
+            background: var(--sunken);
+            border: 1px solid var(--line);
             border-radius: 12px;
         }
 
-        input, button {
-            padding: 12px;
-            margin: 10px 0;
+        .composer:focus-within { border-color: var(--accent); }
+
+        textarea {
+            flex: 1;
+            min-width: 0;
+            max-height: 160px;
+            padding: 8px;
+            border: 0;
+            outline: 0;
+            resize: none;
+            background: none;
         }
 
-        button {
-            background: #2563eb;
-            color: white;
-            border: none;
-            cursor: pointer;
+        textarea::placeholder { color: var(--muted); opacity: 1; }
+
+        .composer button {
+            padding: 8px 18px;
+            border: 0;
+            border-radius: 8px;
+            background: var(--accent);
+            color: var(--accent-ink);
+            font-weight: 600;
         }
 
-        #result {
-            margin-top: 20px;
-            white-space: pre-wrap;
+        @media (max-width: 760px) {
+            body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+            aside { gap: 12px; padding: 16px; max-height: 50dvh; }
+            .drop { padding: 16px; }
+            main { border-left: 0; border-top: 1px solid var(--line); }
+            #messages { padding: 20px 16px; }
+            .empty { padding-top: 0; }
+            form { padding: 0 16px 16px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            * { animation-duration: 4s !important; transition: none !important; }
         }
     </style>
 </head>
 
 <body>
-<div class="container">
 
-    <h1>PDF AI Assistant</h1>
+<aside>
+    <header>
+        <h1>PDF AI Assistant</h1>
+        <p>Upload a PDF, then ask Claude about it.</p>
+    </header>
 
-    <h3>1. Upload your PDF</h3>
+    <input type="file" id="pdf" accept=".pdf,application/pdf" hidden>
 
-    <input type="file" id="pdf" accept=".pdf">
-    <button onclick="uploadPDF()">Upload PDF</button>
+    <button type="button" class="drop" id="drop">
+        <strong>Choose a PDF</strong>
+        <span>or drop it here, up to 10 MB</span>
+    </button>
 
-    <p id="uploadStatus"></p>
+    <section class="doc" id="doc" aria-live="polite" hidden>
+        <strong id="docName"></strong>
+        <p id="docInfo"></p>
+        <div class="bar" id="docBar"></div>
+        <button type="button" class="link" id="replace">Use a different PDF</button>
+    </section>
 
-    <hr>
+    <div class="error" id="uploadError" role="alert" hidden></div>
+</aside>
 
-    <h3>2. Ask a question</h3>
+<main>
+    <div id="messages" aria-live="polite">
+        <div class="empty" id="empty">
+            <h2 id="emptyTitle">Add a PDF to get started</h2>
+            <p id="emptyText">Answers come only from your document, with the pages they were found on.</p>
+            <div class="chips" id="chips" hidden>
+                <button type="button">Summarize the main points</button>
+                <button type="button">What is this document about?</button>
+                <button type="button">What conclusions does it reach?</button>
+            </div>
+        </div>
+    </div>
 
-    <input
-        type="text"
-        id="question"
-        placeholder="Ask something about your PDF..."
-        style="width: 90%;"
-    >
-
-    <button onclick="askQuestion()">Ask Claude</button>
-
-    <div id="result"></div>
-
-</div>
+    <form id="form">
+        <div class="composer">
+            <textarea id="question" rows="1" aria-label="Your question"
+                      placeholder="Upload a PDF first" disabled></textarea>
+            <button type="submit" id="ask" disabled>Ask</button>
+        </div>
+    </form>
+</main>
 
 <script>
+const $ = id => document.getElementById(id);
+const MAX_BYTES = 10 * 1024 * 1024;
 
-async function uploadPDF() {
+// Held here because the welcome block leaves the page after the first question.
+const empty = $("empty");
+const emptyTitle = $("emptyTitle");
+const emptyText = $("emptyText");
+const chips = $("chips");
 
-    const file = document.getElementById("pdf").files[0];
+let ready = false;
+let busy = false;
 
-    if (!file) {
-        alert("Please select a PDF");
+function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+function refresh() {
+    $("question").disabled = !ready;
+    $("ask").disabled = !ready || busy || !$("question").value.trim();
+    $("drop").disabled = $("replace").disabled = busy;
+}
+
+// Render's free plan can answer with an HTML page while the app wakes up.
+async function send(url, options) {
+    let response;
+    try {
+        response = await fetch(url, options);
+    } catch {
+        throw new Error("Could not reach the server. Check your connection and try again.");
+    }
+
+    let data;
+    try {
+        data = await response.json();
+    } catch {
+        throw new Error("The server is not ready yet. Wait a minute and try again.");
+    }
+
+    if (!response.ok) throw new Error(data.error || "Something went wrong. Try again.");
+    return data;
+}
+
+/* Upload */
+
+async function uploadPDF(file) {
+    if (!file || busy) return;
+
+    $("uploadError").hidden = true;
+
+    let problem = "";
+    if (!file.name.toLowerCase().endsWith(".pdf")) problem = "Only PDF files are allowed.";
+    else if (file.size > MAX_BYTES) problem = "This PDF is larger than 10 MB.";
+
+    if (problem) {
+        $("uploadError").textContent = problem;
+        $("uploadError").hidden = false;
         return;
     }
+
+    // Kept so a failed upload leaves the previous document on screen.
+    const previous = ready ? [$("docName").textContent, $("docInfo").textContent] : null;
+
+    busy = true;
+    ready = false;
+    refresh();
+
+    $("drop").hidden = true;
+    $("doc").hidden = $("docBar").hidden = false;
+    $("replace").hidden = true;
+    $("docName").textContent = file.name;
+    $("docInfo").textContent = "Reading the document…";
 
     const formData = new FormData();
     formData.append("pdf", file);
 
-    document.getElementById("uploadStatus").innerText =
-        "Uploading and processing PDF...";
-
     try {
-        const response = await fetch("/upload", {
-            method: "POST",
-            body: formData
-        });
+        const data = await send("/upload", {method: "POST", body: formData});
 
-        const data = await response.json();
+        $("docInfo").textContent =
+            data.pages + (data.pages === 1 ? " page" : " pages") + ", ready for questions";
 
-        if (!response.ok) {
-            throw new Error(data.error);
-        }
-
-        document.getElementById("uploadStatus").innerText =
-            data.message + " Pages: " + data.pages +
-            " | Chunks: " + data.chunks;
+        $("messages").replaceChildren(empty);
+        emptyTitle.textContent = "What do you want to know?";
+        emptyText.textContent = "Ask your own question or start with one of these.";
+        chips.hidden = false;
+        ready = true;
 
     } catch (error) {
-        document.getElementById("uploadStatus").innerText =
-            error.message;
+        $("uploadError").textContent = error.message;
+        $("uploadError").hidden = false;
+
+        if (previous) {
+            [$("docName").textContent, $("docInfo").textContent] = previous;
+            ready = true;
+        } else {
+            $("doc").hidden = true;
+            $("drop").hidden = false;
+        }
+    }
+
+    busy = false;
+    $("docBar").hidden = true;
+    $("replace").hidden = false;
+    $("question").placeholder = ready ? "Ask about your PDF" : "Upload a PDF first";
+    refresh();
+    if (ready) $("question").focus();
+}
+
+$("drop").onclick = $("replace").onclick = () => $("pdf").click();
+
+$("pdf").onchange = event => {
+    uploadPDF(event.target.files[0]);
+    event.target.value = "";
+};
+
+document.addEventListener("dragover", event => {
+    event.preventDefault();
+    $("drop").classList.add("over");
+});
+
+document.addEventListener("dragleave", event => {
+    if (!event.relatedTarget) $("drop").classList.remove("over");
+});
+
+document.addEventListener("drop", event => {
+    event.preventDefault();
+    $("drop").classList.remove("over");
+    uploadPDF(event.dataTransfer.files[0]);
+});
+
+/* Answers: a little Markdown, built from text nodes so nothing runs as HTML */
+
+function addInline(parent, text) {
+    for (const part of text.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+        if (/^\*\*[^*]+\*\*$/.test(part)) parent.append(el("strong", "", part.slice(2, -2)));
+        else if (/^`[^`]+`$/.test(part)) parent.append(el("code", "", part.slice(1, -1)));
+        else if (part) parent.append(part);
     }
 }
 
+function renderAnswer(target, text) {
+    let block = null;
+    let code = null;
 
-async function askQuestion() {
+    for (const line of text.trim().split("\n")) {
+        if (line.trim().startsWith("```")) {
+            if (code) {
+                code = null;
+            } else {
+                const pre = el("pre");
+                code = pre.appendChild(el("code"));
+                target.append(pre);
+            }
+            block = null;
+            continue;
+        }
 
-    const question = document.getElementById("question").value;
+        if (code) {
+            code.append(line + "\n");
+            continue;
+        }
 
-    document.getElementById("result").innerText =
-        "Generating answer...";
+        const heading = line.match(/^#{1,6}\s+(.*)/);
+        const bullet = line.match(/^\s*[-*•]\s+(.*)/);
+        const number = line.match(/^\s*(\d+)[.)]\s+(.*)/);
+
+        if (!line.trim()) {
+            if (block && block.tagName === "P") block = null;
+        } else if (heading) {
+            addInline(target.appendChild(el("h3")), heading[1]);
+            block = null;
+        } else if (bullet || number) {
+            const tag = bullet ? "UL" : "OL";
+            if (!block || block.tagName !== tag) {
+                block = target.appendChild(el(tag));
+                if (number) block.start = Number(number[1]);
+            }
+            addInline(block.appendChild(el("li")), bullet ? bullet[1] : number[2]);
+        } else {
+            if (block && block.tagName === "P") block.append(el("br"));
+            else block = target.appendChild(el("p"));
+            addInline(block, line);
+        }
+    }
+}
+
+/* Questions */
+
+async function askQuestion(question) {
+    if (!question || !ready || busy) return;
+
+    busy = true;
+    $("question").value = "";
+    resize();
+    refresh();
+
+    const list = $("messages");
+    empty.remove();
+    const heading = list.appendChild(el("div", "question", question));
+    const answer = list.appendChild(el("div", "answer"));
+    answer.append(el("p", "thinking", "Reading the relevant pages…"));
+    heading.scrollIntoView({block: "start"});
 
     try {
-        const response = await fetch("/ask", {
+        const data = await send("/ask", {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
+            headers: {"Content-Type": "application/json"},
             body: JSON.stringify({question: question})
         });
 
-        const data = await response.json();
+        answer.replaceChildren();
+        renderAnswer(answer, data.answer);
 
-        if (!response.ok) {
-            throw new Error(data.error);
-        }
-
-        let output = "Answer:\n" + data.answer;
-
-        output += "\n\nSources:\n";
-
-        data.sources.forEach(source => {
-            output += "Page: " + source.page + "\n";
-        });
-
-        document.getElementById("result").innerText = output;
+        const pages = [...new Set(data.sources.map(source => source.page))].sort((a, b) => a - b);
+        const sources = answer.appendChild(el("div", "sources", "Pages searched"));
+        pages.forEach(page => sources.append(el("mark", "", "p. " + page)));
 
     } catch (error) {
-        document.getElementById("result").innerText =
-            error.message;
+        answer.replaceChildren(el("div", "error", error.message));
+        if (!$("question").value) $("question").value = question;
     }
+
+    busy = false;
+    resize();
+    refresh();
+    heading.scrollIntoView({block: "start"});
+    $("question").focus();
 }
 
+function resize() {
+    const box = $("question");
+    box.style.height = "auto";
+    box.style.height = box.scrollHeight + "px";
+}
+
+$("question").oninput = () => { resize(); refresh(); };
+
+$("question").onkeydown = event => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        askQuestion($("question").value.trim());
+    }
+};
+
+$("form").onsubmit = event => {
+    event.preventDefault();
+    askQuestion($("question").value.trim());
+};
+
+chips.onclick = event => {
+    if (event.target.tagName === "BUTTON") askQuestion(event.target.textContent);
+};
 </script>
 
 </body>
