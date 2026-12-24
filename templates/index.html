@@ -1,0 +1,150 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>PDF AI Assistant</title>
+    <style>
+        body {
+            font-family: Arial;
+            max-width: 750px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f4f6f9;
+        }
+
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+        }
+
+        input, button {
+            padding: 12px;
+            margin: 10px 0;
+        }
+
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+
+        #result {
+            margin-top: 20px;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+
+    <h1>PDF AI Assistant</h1>
+
+    <h3>1. Upload your PDF</h3>
+
+    <input type="file" id="pdf" accept=".pdf">
+    <button onclick="uploadPDF()">Upload PDF</button>
+
+    <p id="uploadStatus"></p>
+
+    <hr>
+
+    <h3>2. Ask a question</h3>
+
+    <input
+        type="text"
+        id="question"
+        placeholder="Ask something about your PDF..."
+        style="width: 90%;"
+    >
+
+    <button onclick="askQuestion()">Ask Claude</button>
+
+    <div id="result"></div>
+
+</div>
+
+<script>
+
+async function uploadPDF() {
+
+    const file = document.getElementById("pdf").files[0];
+
+    if (!file) {
+        alert("Please select a PDF");
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append("pdf", file);
+
+    document.getElementById("uploadStatus").innerText =
+        "Uploading and processing PDF...";
+
+    try {
+        const response = await fetch("/upload", {
+            method: "POST",
+            body: formData
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error);
+        }
+
+        document.getElementById("uploadStatus").innerText =
+            data.message + " Pages: " + data.pages +
+            " | Chunks: " + data.chunks;
+
+    } catch (error) {
+        document.getElementById("uploadStatus").innerText =
+            error.message;
+    }
+}
+
+
+async function askQuestion() {
+
+    const question = document.getElementById("question").value;
+
+    document.getElementById("result").innerText =
+        "Generating answer...";
+
+    try {
+        const response = await fetch("/ask", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({question: question})
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error);
+        }
+
+        let output = "Answer:\n" + data.answer;
+
+        output += "\n\nSources:\n";
+
+        data.sources.forEach(source => {
+            output += "Page: " + source.page + "\n";
+        });
+
+        document.getElementById("result").innerText = output;
+
+    } catch (error) {
+        document.getElementById("result").innerText =
+            error.message;
+    }
+}
+
+</script>
+
+</body>
+</html>
